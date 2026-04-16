@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#111827">
+<title>AI DailyTracker</title>
+
+<style>
+body {
+  margin:0;
+  font-family:sans-serif;
+  background:linear-gradient(135deg,#111827,#1f2937);
+  color:white;
+  text-align:center;
+}
+
+.card {
+  background:rgba(255,255,255,0.05);
+  padding:15px;
+  margin:15px;
+  border-radius:15px;
+}
+
+input,select,button {
+  width:90%;
+  padding:12px;
+  margin-top:10px;
+  border:none;
+  border-radius:10px;
+}
+
+button { background:#22c55e; color:white; }
+
+.nav {
+  position:fixed;
+  bottom:0;
+  width:100%;
+  background:#020617;
+  display:flex;
+  justify-content:space-around;
+  padding:10px;
+}
+
+.nav button { background:none; color:white; }
+
+.log {
+  background:#020617;
+  padding:10px;
+  margin-top:10px;
+  border-radius:10px;
+}
+</style>
+</head>
+
+<body>
+
+<!-- LOGIN -->
+<div id="loginPage">
+<h2>🔐 Secure App</h2>
+<input id="pin" type="password" placeholder="Enter PIN">
+<button onclick="login()">Enter</button>
+</div>
+
+<!-- APP -->
+<div id="app" style="display:none;">
+
+<h2>🔥 AI DailyTracker</h2>
+<h3 id="streak"></h3>
+
+<input id="search" placeholder="Search..." oninput="display()">
+
+<!-- HOME -->
+<div id="home">
+<div class="card">
+
+<input type="time" id="start">
+<select id="startampm"><option>AM</option><option>PM</option></select>
+
+<input type="time" id="end">
+<select id="endampm"><option>AM</option><option>PM</option></select>
+
+<input id="task" placeholder="Task">
+
+<button onclick="addTask()">Add</button>
+<button onclick="aiCoach()">🤖 AI Coach</button>
+<button onclick="startVoice()">🎤 Voice</button>
+
+</div>
+</div>
+
+<!-- HISTORY -->
+<div id="history" style="display:none;">
+<div class="card">
+<div id="logs"></div>
+</div>
+</div>
+
+<!-- FUTURE -->
+<div id="future" style="display:none;">
+<div class="card">
+
+<input id="futureTask" placeholder="Future Plan">
+<input type="date" id="futureDate">
+<button onclick="addFuture()">Add Plan</button>
+
+<div id="futureList"></div>
+
+</div>
+</div>
+
+</div>
+
+<!-- NAV -->
+<div class="nav">
+<button onclick="showTab('home')">🏠</button>
+<button onclick="showTab('history')">📜</button>
+<button onclick="showTab('future')">🚀</button>
+</div>
+
+<script>
+
+// LOGIN
+function login(){
+  let p = pin.value.trim();
+  let saved = localStorage.getItem("pin");
+
+  if(!saved){
+    if(p.length<4) return alert("Set 4 digit PIN");
+    localStorage.setItem("pin",p);
+  } else {
+    if(p!==saved) return alert("Wrong PIN");
+  }
+
+  loginPage.style.display="none";
+  app.style.display="block";
+}
+
+// ENCODE
+function enc(d){ return btoa(JSON.stringify(d)); }
+function dec(d){ try{return JSON.parse(atob(d))}catch{return{}} }
+
+// DATA
+let today = new Date().toDateString();
+let data = localStorage.getItem("data") ? dec(localStorage.getItem("data")) : {};
+
+// STREAK
+let streak = localStorage.getItem("streak")||0;
+let last = localStorage.getItem("last");
+
+if(last!==today){
+  streak++;
+  localStorage.setItem("streak",streak);
+  localStorage.setItem("last",today);
+}
+document.getElementById("streak").innerText="🔥 Streak: "+streak;
+
+// TIME
+function convert(t,a){
+  let [h,m]=t.split(":").map(Number);
+  if(a==="PM"&&h!==12)h+=12;
+  if(a==="AM"&&h===12)h=0;
+  return h+":"+m;
+}
+
+// HOURS
+function hours(s,e){
+  let [sh,sm]=s.split(":").map(Number);
+  let [eh,em]=e.split(":").map(Number);
+  let start=sh+sm/60,end=eh+em/60;
+  if(end<start)end+=24;
+  return (end-start).toFixed(1);
+}
+
+// ADD TASK
+function addTask(){
+  let s=convert(start.value,startampm.value);
+  let e=convert(end.value,endampm.value);
+  let t=task.value;
+
+  if(!s||!e||!t) return alert("Fill all");
+
+  if(!data[today]) data[today]=[];
+
+  data[today].push({s,e,t,h:hours(s,e)});
+  localStorage.setItem("data",enc(data));
+
+  display();
+}
+
+// DISPLAY
+function display(){
+  let q = search.value.toLowerCase();
+  let html="";
+
+  Object.keys(data).reverse().forEach(d=>{
+    html+=`<b>${d}</b>`;
+    data[d].forEach((x,i)=>{
+      if(!x.t.toLowerCase().includes(q)) return;
+
+      html+=`
+      <div class="log">
+      ${x.s}-${x.e} (${x.h}h)<br>${x.t}
+      <br>
+      <button onclick="del('${d}',${i})">Delete</button>
+      </div>`;
+    });
+  });
+
+  logs.innerHTML=html;
+}
+
+// DELETE
+function del(d,i){
+  data[d].splice(i,1);
+  localStorage.setItem("data",enc(data));
+  display();
+}
+
+// NAV
+function showTab(tab){
+  home.style.display="none";
+  history.style.display="none";
+  future.style.display="none";
+
+  document.getElementById(tab).style.display="block";
+
+  if(tab==="history") display();
+  if(tab==="future") loadFuture();
+}
+
+// AI
+function aiCoach(){
+  let total=(data[today]||[]).reduce((a,b)=>a+parseFloat(b.h),0);
+
+  let msg =
+    total<3?"🔥 Work harder":
+    total<6?"⚡ Good":
+    total<9?"💪 Strong":
+    "🏆 Elite";
+
+  alert(msg);
+}
+
+// VOICE
+function startVoice(){
+  if(!('webkitSpeechRecognition' in window)){
+    alert("Voice not supported");
+    return;
+  }
+
+  let rec=new webkitSpeechRecognition();
+  rec.lang="en-IN";
+
+  rec.onresult=function(e){
+    task.value=e.results[0][0].transcript;
+  };
+
+  rec.start();
+}
+
+// FUTURE PLANS
+let futureData = JSON.parse(localStorage.getItem("futureData")) || [];
+
+function addFuture(){
+  let t=futureTask.value;
+  let d=futureDate.value;
+
+  if(!t||!d) return alert("Fill");
+
+  futureData.push({t,d});
+  localStorage.setItem("futureData",JSON.stringify(futureData));
+
+  loadFuture();
+}
+
+function loadFuture(){
+  let html="";
+  futureData.forEach(x=>{
+    html+=`<div class="log">${x.d} → ${x.t}</div>`;
+  });
+  futureList.innerHTML=html;
+}
+
+display();
+
+</script>
+
+</body>
+</html>
